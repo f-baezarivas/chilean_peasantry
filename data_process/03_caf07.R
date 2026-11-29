@@ -232,7 +232,10 @@ caf07 <- caf07 %>%
          sup_bos = plantacionesfo_superficie + bosquesna_superficie,
          sup_bar = barbecho_superficie,
          across(c(sup_apr, sup_cul, sup_pra, sup_bos, sup_bar), ~ .x * 100 / sup_apr, .names = "pct_{.col}")) %>%
-  add_sup_pct()
+  group_by(cod_com_0721) %>% # Municipality percentile of farm land (only for peasant households)
+  mutate(sup_tot_pct = if_else(hog_afc_est == 1, 100 * ecdf(sup_tot)(sup_tot), NA),
+         sup_apr_pct = if_else(hog_afc_est == 1, 100 * ecdf(sup_apr)(sup_apr), NA)) %>%
+  ungroup()
 
 ### Irrigation: availability and technology
 caf07 <- caf07 %>%
@@ -284,8 +287,13 @@ caf07 <- caf07 %>%
               ungroup() %>%
               distinct(dir_folio, .keep_all = TRUE),
             by = "dir_folio") %>%
-  mutate(reg_ten = factor(lev_reg_ten[match(tenencia, c(1, 2, 4, 5, 3, 6, 7))], levels = lev_reg_ten)) %>%
-  recode_tenencia()
+  mutate(reg_ten = factor(lev_reg_ten[match(tenencia, c(1, 2, 4, 5, 3, 6, 7))], levels = lev_reg_ten),
+         for_ten = factor(case_when(reg_ten %in% c("Propiedad inscrita", "Arriendo") ~ "Tenencia formal",
+                                    reg_ten %in% lev_reg_ten[-c(1, 3)] ~ "Tenencia precaria"),
+                          levels = c("Tenencia formal", "Tenencia precaria")),
+         pro_ten = factor(case_when(reg_ten %in% c("Propiedad inscrita", "Propiedad no inscrita") ~ "Propietario",
+                                    reg_ten %in% lev_reg_ten[-(1:2)] ~ "No propietario"),
+                          levels = c("Propietario", "No propietario")))
 
 ### Capital: machinery and equipment (animal traction, mechanized and stationary)
 # Columns are reordered so that each type of machinery forms a contiguous block of variables
@@ -315,7 +323,6 @@ pro_maq <- function(usa, ajena, uso) {
                    rowSums(uso, na.rm = TRUE) > 0 & usa ~ "Propia"),
          levels = c("Propia", "Ajena"))
 }
-usa_maq <- function(usa) factor(if_else(usa, "Utiliza", "No utiliza"), levels = c("Utiliza", "No utiliza"))
 
 maq <- maq %>%
   mutate(pro_maq_ani = pro_maq(usa_maq_ani, pick(aradosan_ajena:sembradorasan_ajena), pick(aradosan_uso:sembradorasan_uso)),
@@ -324,7 +331,7 @@ maq <- maq %>%
          n_maq_ani = if_else(pro_maq_ani %in% "Propia", rowSums(pick(aradosan_uso:sembradorasan_uso), na.rm = TRUE), 0),
          n_maq_mec = if_else(pro_maq_mec %in% "Propia", rowSums(pick(acondicionadorasme_uso:trineumáticofo_uso), na.rm = TRUE), 0),
          n_maq_fij = if_else(pro_maq_fij %in% "Propia", rowSums(pick(lavadorases_uso:trituradorfo_uso), na.rm = TRUE), 0),
-         across(starts_with("usa_maq_"), usa_maq)) %>%
+         across(starts_with("usa_maq_"), \(x) factor(if_else(x, "Utiliza", "No utiliza"), levels = c("Utiliza", "No utiliza")))) %>%
   select(dir_folio, ends_with("ani"), ends_with("mec"), ends_with("fij"))
 
 caf07 <- left_join(caf07, maq, by = "dir_folio")
@@ -457,7 +464,11 @@ rm(otras)
 # Main destination of production and farm income are not available. Available: exports, sales to agroindustry and
 # contract farming (ocon_exporta, ocon_vende, ocon_contrato), and gross value of production (vbp_uf, vbp_cat)
 caf07 <- caf07 %>%
-  mutate(pct_ing_pre = recode_pct_ing_pre(porcentaje))
+  mutate(pct_ing_pre = factor(case_when(porcentaje == 1 ~ "75% - 100%",
+                                        porcentaje == 2 ~ "50% - 75%",
+                                        porcentaje == 3 ~ "25% - 50%",
+                                        porcentaje == 4 ~ "0% - 25%"),
+                              levels = c("0% - 25%", "25% - 50%", "50% - 75%", "75% - 100%")))
 
 
 # COMPARABILITY WITH CAF 2021 --------------------------------------------------

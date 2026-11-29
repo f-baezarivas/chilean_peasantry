@@ -93,8 +93,13 @@ tenencia <- sec8 %>%
   group_by(guid) %>%
   filter(sup > 0, rank(-sup, ties.method = "first") == 1) %>%
   ungroup() %>%
-  mutate(reg_ten = factor(lev_reg_ten[match(reg, paste0("pr58_", 1:7))], levels = lev_reg_ten)) %>%
-  recode_tenencia() %>%
+  mutate(reg_ten = factor(lev_reg_ten[match(reg, paste0("pr58_", 1:7))], levels = lev_reg_ten),
+         for_ten = factor(case_when(reg_ten %in% c("Propiedad inscrita", "Arriendo") ~ "Tenencia formal",
+                                    reg_ten %in% lev_reg_ten[-c(1, 3)] ~ "Tenencia precaria"),
+                          levels = c("Tenencia formal", "Tenencia precaria")),
+         pro_ten = factor(case_when(reg_ten %in% c("Propiedad inscrita", "Propiedad no inscrita") ~ "Propietario",
+                                    reg_ten %in% lev_reg_ten[-(1:2)] ~ "No propietario"),
+                          levels = c("Propietario", "No propietario"))) %>%
   select(guid, reg_ten, for_ten, pro_ten)
 
 
@@ -220,19 +225,6 @@ cultivo_sup <- function(file, rub, esp, sis, sup, cod_sec) {
               .groups = "drop")
 }
 
-# Forestry: no irrigation
-cultivo_forestal <- function(file, rub, esp, sup) {
-  leer_seccion_9(file) %>%
-    mutate(across(all_of(c(esp, sup)), as.double),
-           sis_rie = 12,
-           esp = .data[[esp]],
-           rub = rub) %>%
-    group_by(guid, esp, sis_rie, rub) %>%
-    summarise(sec = sum(.data[[sup]], na.rm = TRUE),
-              rie = 0,
-              .groups = "drop")
-}
-
 cultivos <- bind_rows(
   cultivo_sec_rie("seccion_9_cereales", "Cereales", "ss64", "ss67", "ss66", "ss65"),
   cultivo_sec_rie("seccion_9_leguminosas_tuberculos", "Leguminosas y tubérculos", "ss69", "ss72", "ss71", "ss70"),
@@ -248,8 +240,24 @@ cultivos <- bind_rows(
   cultivo_sup("seccion_9_semilleros", "Semilleros", "ss119", "ss128", "ss126", 11),
   cultivo_sup("seccion_9_viveros", "Viveros", 1, "ss135", "ss133", 11),
   cultivo_sec_rie("seccion_9_forrajeras", "Forrajeras", "ss138", "ss141", "ss140", "ss139"),
-  cultivo_forestal("seccion_9_forestal", "Forestal", "ss144", "ss145"),
-  cultivo_forestal("seccion_9_bosque_nativo", "Bosque nativo", "ss146", "ss146_ha"),
+  leer_seccion_9("seccion_9_forestal") %>% # Forestry: no irrigation
+    mutate(across(c(ss144, ss145), as.double),
+           sis_rie = 12,
+           esp = ss144,
+           rub = "Forestal") %>%
+    group_by(guid, esp, sis_rie, rub) %>%
+    summarise(sec = sum(ss145, na.rm = TRUE),
+              rie = 0,
+              .groups = "drop"),
+  leer_seccion_9("seccion_9_bosque_nativo") %>%
+    mutate(across(c(ss146, ss146_ha), as.double),
+           sis_rie = 12,
+           esp = ss146,
+           rub = "Bosque nativo") %>%
+    group_by(guid, esp, sis_rie, rub) %>%
+    summarise(sec = sum(ss146_ha, na.rm = TRUE),
+              rie = 0,
+              .groups = "drop"),
   cultivo_sec_rie("seccion_9_praderas", "Praderas", 1, "ss149", "ss148", "ss147")) %>%
   mutate(across(c(sec, rie), ~ replace_na(.x, 0)),
          sis_rie = factor(case_when(sis_rie == 0 ~ "Sin información",
@@ -763,7 +771,12 @@ caf21_hog <- caf21_hog %>%
 caf21_hog <- caf21_hog %>%
   left_join(caf21_mie %>%
               filter(jh == "Productor o jefe de hogar") %>%
-              transmute(id_hog, pct_ing_pre = recode_pct_ing_pre(hp276)),
+              transmute(id_hog,
+                        pct_ing_pre = factor(case_when(hp276 == 1 ~ "75% - 100%",
+                                                       hp276 == 2 ~ "50% - 75%",
+                                                       hp276 == 3 ~ "25% - 50%",
+                                                       hp276 == 4 ~ "0% - 25%"),
+                                             levels = c("0% - 25%", "25% - 50%", "50% - 75%", "75% - 100%"))),
             by = "id_hog")
 
 ### Peasant households according to the household questionnaire (hog_afc_est_mis)

@@ -118,12 +118,6 @@ recode_temp <- function(x) {
          levels = c("Permanente", "Temporal, a plazo u otra"))
 }
 
-recode_conm <- function(conm_min) {
-  factor(case_when(conm_min > 30 ~ "Commuter",
-                   conm_min <= 30 ~ "No commuter"),
-         levels = c("No commuter", "Commuter"))
-}
-
 ### Identification of peasant (AFC) workers
 # Only independent workers (own-account or unpaid family workers) can be AFC.
 # ciiu_afc: agricultural/forestry activity (rama_core), or agro-processing/trade activities (rama_ext) when the occupation is AFC.
@@ -139,234 +133,19 @@ classify_afc <- function(cise, rama, ocup, rama_core, ocup_core, ocup_cond, rama
 }
 
 
-# YEAR-SPECIFIC HARMONIZATION --------------------------------------------------
-# Each function loads one CASEN round and creates the variables whose source questions or codes
-# differ across years. Monetary values are adjusted to December 2023. pobre and decil keep the
-# original codes, and jparc (part-time by choice, 1 = yes, 2 = no) is an intermediate input.
-
-prep_casen00 <- function() {
-  ing <- read_casen("casen2000_ingresos") %>%
-    transmute(id_per = paste(segmento, folio, o, sep = "-"),
-              ing_ven_agr = yvpaaj * 2.246,
-              ing_con_agr = yac2aj * 2.246)
-
-  read_casen("casen2000") %>%
-    mutate(id_hog = paste(segmento, folio, sep = "-"),
-           id_per = paste(segmento, folio, o, sep = "-"),
-           jh = recode_jh(pco1),
-           rur = recode_rur(z),
-           nedu = recode_nedu(edad, educ, 0:3, 4:5, 6:7, 8:9),
-           pue = factor(case_when(etnia > 0 ~ "Pertenece",
-                                  etnia == 0 ~ "No pertenece"), levels = lev_pue),
-           sfdt = recode_sfdt(edad, activ),
-           cise = factor(case_when(sfdt == "Ocupado" & o10 == 1 ~ "Empleador o patrón",
-                                   sfdt == "Ocupado" & o10 == 2 ~ "Trabajador por cuenta propia",
-                                   sfdt == "Ocupado" & o10 %in% c(3:7, 9) ~ "Asalariado",
-                                   sfdt == "Ocupado" & o10 == 8 ~ "Familiar no remunerado"), levels = lev_cise),
-           ciiu = factor(case_when(sfdt == "Ocupado" & rama == 1 ~ lev_ciiu[1],
-                                   sfdt == "Ocupado" & rama %in% 2:4 ~ lev_ciiu[2],
-                                   sfdt == "Ocupado" & rama == 5 ~ lev_ciiu[3],
-                                   sfdt == "Ocupado" & rama == 6 ~ lev_ciiu[4],
-                                   sfdt == "Ocupado" & rama == 7 ~ lev_ciiu[5],
-                                   sfdt == "Ocupado" & rama %in% 8:9 ~ lev_ciiu[6],
-                                   sfdt == "Ocupado" & o10 %in% 6:7 ~ lev_ciiu[7]), levels = lev_ciiu),
-           ciuo = recode_ciuo(if_else(sfdt == "Ocupado", oficio - 1, NA)), # oficio is coded 1-10 (11 = no answer)
-           cont = recode_cont(sfdt, cise, o11 <= 3),
-           ytrab = yopraj * 2.246,
-           htrab = na_if(o14, 999),
-           temp = recode_temp(o15),
-           jparc = o29,
-           classify_afc(cise, rama = o9, ocup = o8,
-                        rama_core = c(1110, 1120, 1130),
-                        ocup_core = c(6000:6112, 6114:6129, 9200:9211),
-                        ocup_cond = c(6113, 6210, 8331),
-                        rama_ext = c(3111:3113, 3131:3134, 6100, 6200)),
-           cod_com_res = comu,
-           tot_hog = as.numeric(o %in% 1),
-           pobre = corte,
-           decil = daur,
-           varunit = segmento,
-           varstrat = estrato) %>%
-    left_join(ing, by = "id_per")
-}
-
-prep_casen06 <- function() {
-  read_casen("casen2006") %>%
-    select(-expr) %>%
-    left_join(read_casen("casen2006_raking") %>%
-                select(seg, f, o, expr = expr_c2017_nm),
-              by = c("seg", "f", "o")) %>%
-    mutate(id_hog = paste(seg, f, sep = "-"),
-           id_per = paste(seg, f, o, sep = "-"),
-           jh = recode_jh(pco1),
-           rur = recode_rur(z),
-           nedu = recode_nedu(edad, educ, 0:2, 3:4, 5:6, 7:9),
-           nac = factor(case_when(t7 < 3 ~ "Chileno",
-                                  t7 == 3 ~ "Extranjero"), levels = lev_nac),
-           pue = factor(case_when(t4 == 90 ~ "No pertenece",
-                                  t4 < 10 ~ "Pertenece"), levels = lev_pue),
-           sfdt = recode_sfdt(edad, activ),
-           cise = factor(case_when(sfdt == "Ocupado" & o19 == 1 ~ "Empleador o patrón",
-                                   sfdt == "Ocupado" & o19 == 2 ~ "Trabajador por cuenta propia",
-                                   sfdt == "Ocupado" & o19 %in% c(3:7, 9) ~ "Asalariado",
-                                   sfdt == "Ocupado" & o19 == 8 ~ "Familiar no remunerado"), levels = lev_cise),
-           ciiu = factor(case_when(sfdt == "Ocupado" & rama == 1 ~ lev_ciiu[1],
-                                   sfdt == "Ocupado" & rama %in% 2:4 ~ lev_ciiu[2],
-                                   sfdt == "Ocupado" & rama == 5 ~ lev_ciiu[3],
-                                   sfdt == "Ocupado" & rama == 6 ~ lev_ciiu[4],
-                                   sfdt == "Ocupado" & rama == 7 ~ lev_ciiu[5],
-                                   sfdt == "Ocupado" & rama %in% 8:9 ~ lev_ciiu[6],
-                                   sfdt == "Ocupado" & o19 %in% 6:7 ~ lev_ciiu[7]), levels = lev_ciiu),
-           ciuo = recode_ciuo(if_else(sfdt == "Ocupado", oficio, NA)),
-           cont = recode_cont(sfdt, cise, o20 == 1),
-           ytrab = yopraj * 2.008,
-           htrab = na_if(o15, 999),
-           temp = recode_temp(o16),
-           jparc = o26,
-           classify_afc(cise, rama = c_o12, ocup = c_o11,
-                        rama_core = c(1110, 1120, 1130),
-                        ocup_core = c(6000:6112, 6114:6130, 9200:9211),
-                        ocup_cond = c(6113, 6210, 8331),
-                        rama_ext = c(3111:3113, 3131:3134, 6100, 6200)),
-           cod_com_res = comuna,
-           tot_hog = as.numeric(pco1 %in% 1),
-           pobre = corte,
-           decil = daur_15,
-           varunit = seg,
-           varstrat = estrato)
-}
-
-prep_casen15 <- function() {
-  read_casen("casen2015") %>%
-    select(-expr) %>%
-    left_join(read_casen("casen2015_raking") %>%
-                select(folio, o, expr = expr_c2017_nm),
-              by = c("folio", "o")) %>%
-    mutate(id_hog = as.character(folio),
-           id_per = paste(folio, o, sep = "-"),
-           jh = recode_jh(pco1),
-           rur = recode_rur(zona),
-           nedu = recode_nedu(edad, educ, 1:2, 3:4, 5:6, 7:12),
-           nac = factor(case_when(r1b %in% 1:2 ~ "Chileno",
-                                  r1b == 3 ~ "Extranjero"), levels = lev_nac),
-           pue = factor(case_when(r3 == 10 ~ "No pertenece",
-                                  r3 < 10 ~ "Pertenece"), levels = lev_pue),
-           sfdt = recode_sfdt(edad, activ),
-           cise = factor(case_when(o15 %in% 3:8 ~ "Asalariado", # Includes domestic service and armed forces
-                                   o15 == 2 ~ "Trabajador por cuenta propia",
-                                   o15 == 1 ~ "Empleador o patrón",
-                                   o15 == 9 ~ "Familiar no remunerado"), levels = lev_cise),
-           ciiu = factor(case_when(rama1 %in% 1:2 ~ lev_ciiu[1],
-                                   rama1 %in% 3:5 ~ lev_ciiu[2],
-                                   rama1 == 6 ~ lev_ciiu[3],
-                                   rama1 == 7 ~ lev_ciiu[4],
-                                   rama1 %in% 8:9 ~ lev_ciiu[5],
-                                   rama1 %in% c(10:15, 17) ~ lev_ciiu[6],
-                                   rama1 == 16 ~ lev_ciiu[7]), levels = lev_ciiu),
-           ciuo = recode_ciuo(oficio1),
-           cont = recode_cont(sfdt, cise, o17 == 1),
-           ytrab = yoprcor * 1.381,
-           htrab = na_if(o10, 999),
-           temp = recode_temp(o12),
-           conm_min = if_else(sfdt == "Ocupado" & o25a_hr >= 0 & o25a_min >= 0 & o25a_min < 60, o25a_hr * 60 + o25a_min, NA),
-           conm = recode_conm(conm_min),
-           jparc = o26,
-           classify_afc(cise, rama = as.integer(rama4), ocup = as.integer(oficio4),
-                        rama_core = 110:150, # Agriculture, livestock and forestry (excludes fishing)
-                        ocup_core = c(6100:6112, 6114:6130, 9210:9211),
-                        ocup_cond = c(6113, 6210, 8331),
-                        rama_ext = c(1511, 1513, 1520, 1551, 1552, 1554, 5121, 5220, 5252)),
-           ing_con_agr = y17 * 1.381,
-           ing_ven_agr = y9 * 1.381,
-           cod_com_res = as.integer(comuna),
-           tot_hog = as.numeric(pco1 %in% 1),
-           pobre = pobreza,
-           decil = dautr)
-}
-
-prep_casen22 <- function() {
-  read_casen("casen2022") %>%
-    mutate(id_hog = as.character(folio),
-           id_per = paste(folio, id_persona, sep = "-"),
-           jh = recode_jh(pco1_a),
-           rur = recode_rur(area),
-           nedu = recode_nedu(edad, educ, 1:2, 3:4, 5:6, 7:12),
-           nac = factor(case_when(lugar_nac == 0 ~ "Chileno",
-                                  lugar_nac == 1 ~ "Extranjero"), levels = lev_nac),
-           pue = factor(case_when(r3 == 11 ~ "No pertenece",
-                                  r3 < 11 ~ "Pertenece"), levels = lev_pue),
-           sfdt = recode_sfdt(edad, activ),
-           est_tra = factor(case_when(edad < 15 ~ "Menor de 15 años",
-                                      activ %in% 1:2 & e3 == 1 ~ "Estudia y trabaja", # Or looks for work
-                                      activ %in% 1:2 & e3 == 2 ~ "Sólo trabaja",
-                                      activ == 3 & e3 == 1 ~ "Sólo estudia",
-                                      activ == 3 & e3 == 2 ~ "No estudia ni trabaja"),
-                            levels = c("Menor de 15 años", "Estudia y trabaja", "Sólo trabaja", "Sólo estudia", "No estudia ni trabaja")),
-           cise = factor(case_when(sfdt == "Ocupado" & o15 %in% 3:8 ~ "Asalariado", # Includes domestic service and armed forces
-                                   sfdt == "Ocupado" & o15 == 2 ~ "Trabajador por cuenta propia",
-                                   sfdt == "Ocupado" & o15 == 1 ~ "Empleador o patrón",
-                                   sfdt == "Ocupado" & o15 == 9 ~ "Familiar no remunerado"), levels = lev_cise),
-           ciiu = factor(case_when(rama1 < 0 ~ NA,
-                                   rama1 == 1 ~ lev_ciiu[1],
-                                   rama1 %in% 2:5 ~ lev_ciiu[2],
-                                   rama1 == 6 ~ lev_ciiu[3],
-                                   rama1 == 7 ~ lev_ciiu[4],
-                                   rama1 %in% 8:9 ~ lev_ciiu[5],
-                                   rama1 %in% 10:20 ~ lev_ciiu[6],
-                                   rama4 >= 9701 ~ lev_ciiu[7]), levels = lev_ciiu),
-           ciuo = recode_ciuo(oficio1_08),
-           cont = recode_cont(sfdt, cise, o19 == 1),
-           sii = factor(case_when(sfdt == "Ocupado" & cise %in% c("Trabajador por cuenta propia", "Empleador o patrón") & o16 == 1 ~ "Registrada en el SII",
-                                  sfdt == "Ocupado" & cise %in% c("Trabajador por cuenta propia", "Empleador o patrón") & o16 %in% c(2, 88) ~ "No registrada en el SII"),
-                        levels = c("No registrada en el SII", "Registrada en el SII")),
-           ytrab = (yoprcor + y0901) * 1.039,
-           htrab = if_else(o10 > 0, o10, NA),
-           temp = recode_temp(o12),
-           conm_min = if_else(sfdt == "Ocupado" & o28a_hr >= 0 & o28a_min >= 0, o28a_hr * 60 + o28a_min, NA),
-           conm = recode_conm(conm_min),
-           jparc = o29,
-           classify_afc(cise, rama = rama4, ocup = oficio4_08,
-                        rama_core = 100:200, # Agriculture, livestock and forestry (excludes fishing)
-                        ocup_core = c(6110:6112, 6114:6130, 6310:6330, 9210:9213),
-                        ocup_cond = c(6113, 8341),
-                        rama_ext = c(1001:1003, 1101, 1102, 4801:4803, 4809)),
-           # Self-reported activity description mentions agriculture, livestock or peasantry
-           glosa_afc = as.numeric(cise_ind == 1 & coalesce(str_detect(o9a, regex("ganade|agric|agríc|campes", ignore_case = TRUE)), FALSE)),
-           ing_con_agr = yac2 * 1.039,
-           ing_ven_agr = coalesce(y0901 * 1.039, 0),
-           cod_com_res = as.integer(str_sub(estrato, 1, str_length(estrato) - 2)),
-           tot_hog = as.numeric(pco1_a %in% 1),
-           pobre = pobreza,
-           decil = dautr)
-}
-
-# Household-level variables only available in CASEN 2022
-hog_extra_casen22 <- function(mie) {
-  sii <- mie %>%
-    filter(tra_hog_afc == "Trabajador campesino", !is.na(sii)) %>%
-    group_by(id_hog) %>%
-    summarise(sii = factor(if_else(any(sii == "Registrada en el SII"), "Registrada en el SII", "No registrada en el SII"),
-                           levels = c("No registrada en el SII", "Registrada en el SII")))
-
-  ing <- mie %>%
-    filter(tot_hog == 1) %>%
-    transmute(id_hog,
-              ing_ven = y0901h, # Household sales income of independent workers (should be similar to ing_ven_agr)
-              ing_sub = ysubh, # Household monetary subsidies
-              ing_rem = yfa1h + yfa2h, # Remittances
-              ing_pen = y2803ch, # Household old-age pensions
-              ing_imp = ing_sub + ing_rem + ing_pen,
-              ing_tot = ymonecorh,
-              pct_ing_imp = ing_imp / ing_tot)
-
-  full_join(sii, ing, by = "id_hog")
-}
-
-
 # COMMON PROCESSING ------------------------------------------------------------
 
-### Person-level variables computed the same way in every year
-add_common_vars <- function(mie) {
+### Person-level variables kept in the final dataset
+mie_vars <- c("id_hog", "id_per", "jh", "sex", "edad", "edad_rec", "edad_cat", "esc", "nedu", "rur", "nac", "pue",
+              "sfdt", "est_tra", "sfdt_pet", "sfdt_ocu", "cise", "ciiu", "ciuo", "cont", "sii", "ytrab", "htrab", "ytrab_h",
+              "temp", "conm_min", "conm", "cise_ind", "ciiu_afc", "ciuo_afc", "afc_amp", "afc_est", "glosa_afc",
+              "ing_con_agr", "ing_ven_agr", "con_agr", "ven_agr", "jor_ocu", "jor_pre", "jor_ext", "jor_ina",
+              "hog_afc_amp", "hog_afc_est", "tra_hog_afc", "cod_com_res", "cod_com_res_2018", "nom_com_res",
+              "tot_per", "tot_hog", "varunit", "varstrat", "expr")
+
+### Full pipeline for one CASEN round (applied to the person-level data of each year, section below)
+process_casen <- function(mie) {
+  # Person-level variables computed the same way in every year
   mie <- mie %>%
     mutate(sex = factor(case_when(sexo == 1 ~ "Masculino",
                                   sexo == 2 ~ "Femenino"),
@@ -405,11 +184,22 @@ add_common_vars <- function(mie) {
       mutate(con_agr = as.numeric(coalesce(ing_con_agr >= 25000 & edad >= 15, FALSE)), # Self-consumption
              ven_agr = as.numeric(coalesce(ing_ven_agr > 0, FALSE))) # Sales
   }
-  mie
-}
 
-### Household-level variables aggregated from members
-build_hog <- function(mie) {
+  mie <- mie %>%
+    mutate(across(c(varunit, varstrat), as.character)) # Stored as text in some years
+
+  # Peasant households: at least one AFC member
+  mie <- mie %>%
+    group_by(id_hog) %>%
+    mutate(hog_afc_amp = as.numeric(any(afc_amp == 1)),
+           hog_afc_est = as.numeric(any(afc_est == 1))) %>%
+    ungroup() %>%
+    mutate(tra_hog_afc = factor(case_when(sfdt == "Ocupado" & hog_afc_amp == 0 ~ "Hogar no campesino",
+                                          sfdt == "Ocupado" & afc_amp == 0 ~ "Trabajador no campesino, hogar campesino",
+                                          sfdt == "Ocupado" & afc_amp == 1 ~ "Trabajador campesino"),
+                                levels = c("Hogar no campesino", "Trabajador no campesino, hogar campesino", "Trabajador campesino")))
+
+  ### Household-level variables aggregated from members
   # Household head characteristics, poverty and income decile
   jefe <- mie %>%
     filter(jh == "Productor o jefe de hogar") %>%
@@ -450,7 +240,7 @@ build_hog <- function(mie) {
     filter(tot_hog == 1) %>%
     select(id_hog, varunit, varstrat, expr)
 
-  mie %>%
+  hog <- mie %>%
     distinct(id_hog, hog_afc_amp, hog_afc_est) %>%
     left_join(jefe, by = "id_hog") %>%
     left_join(esc, by = "id_hog") %>%
@@ -464,46 +254,241 @@ build_hog <- function(mie) {
            pct_jor_pre = 100 * (jor_pre / jor_fam_tot),
            pct_jor_ext = 100 * (jor_ext / jor_fam_tot),
            pct_jor_ina = 100 * (jor_ina / jor_fam_tot))
-}
 
-### Person-level variables kept in the final dataset
-mie_vars <- c("id_hog", "id_per", "jh", "sex", "edad", "edad_rec", "edad_cat", "esc", "nedu", "rur", "nac", "pue",
-              "sfdt", "est_tra", "sfdt_pet", "sfdt_ocu", "cise", "ciiu", "ciuo", "cont", "sii", "ytrab", "htrab", "ytrab_h",
-              "temp", "conm_min", "conm", "cise_ind", "ciiu_afc", "ciuo_afc", "afc_amp", "afc_est", "glosa_afc",
-              "ing_con_agr", "ing_ven_agr", "con_agr", "ven_agr", "jor_ocu", "jor_pre", "jor_ext", "jor_ina",
-              "hog_afc_amp", "hog_afc_est", "tra_hog_afc", "cod_com_res", "cod_com_res_2018", "nom_com_res",
-              "tot_per", "tot_hog", "varunit", "varstrat", "expr")
+  # Household-level variables only available in CASEN 2022 (sii is only created in that year)
+  if ("sii" %in% names(mie)) {
+    sii <- mie %>%
+      filter(tra_hog_afc == "Trabajador campesino", !is.na(sii)) %>%
+      group_by(id_hog) %>%
+      summarise(sii = factor(if_else(any(sii == "Registrada en el SII"), "Registrada en el SII", "No registrada en el SII"),
+                             levels = c("No registrada en el SII", "Registrada en el SII")))
 
-### Full pipeline for one CASEN round
-process_casen <- function(prep, hog_extra = NULL) {
-  mie <- add_common_vars(prep()) %>%
-    mutate(across(c(varunit, varstrat), as.character)) # Stored as text in some years
+    ing <- mie %>%
+      filter(tot_hog == 1) %>%
+      transmute(id_hog,
+                ing_ven = y0901h, # Household sales income of independent workers (should be similar to ing_ven_agr)
+                ing_sub = ysubh, # Household monetary subsidies
+                ing_rem = yfa1h + yfa2h, # Remittances
+                ing_pen = y2803ch, # Household old-age pensions
+                ing_imp = ing_sub + ing_rem + ing_pen,
+                ing_tot = ymonecorh,
+                pct_ing_imp = ing_imp / ing_tot)
 
-  # Peasant households: at least one AFC member
-  mie <- mie %>%
-    group_by(id_hog) %>%
-    mutate(hog_afc_amp = as.numeric(any(afc_amp == 1)),
-           hog_afc_est = as.numeric(any(afc_est == 1))) %>%
-    ungroup() %>%
-    mutate(tra_hog_afc = factor(case_when(sfdt == "Ocupado" & hog_afc_amp == 0 ~ "Hogar no campesino",
-                                          sfdt == "Ocupado" & afc_amp == 0 ~ "Trabajador no campesino, hogar campesino",
-                                          sfdt == "Ocupado" & afc_amp == 1 ~ "Trabajador campesino"),
-                                levels = c("Hogar no campesino", "Trabajador no campesino, hogar campesino", "Trabajador campesino")))
-
-  hog <- build_hog(mie)
-  if (!is.null(hog_extra)) hog <- left_join(hog, hog_extra(mie), by = "id_hog")
+    hog <- left_join(hog, full_join(sii, ing, by = "id_hog"), by = "id_hog")
+  }
 
   list(mie = select(mie, any_of(mie_vars)),
        hog = relocate(hog, varunit, varstrat, expr, .after = last_col()))
 }
 
 
-# POOLED DATASETS ----------------------------------------------------------------
+# YEAR-SPECIFIC HARMONIZATION AND POOLED DATASETS ------------------------------
+# Each block loads one CASEN round, creates the variables whose source questions or codes differ across years and
+# applies the common processing (process_casen). Monetary values are adjusted to December 2023. pobre and decil
+# keep the original codes, and jparc (part-time by choice, 1 = yes, 2 = no) is an intermediate input.
 
-casen_list <- list(`2000` = process_casen(prep_casen00),
-                   `2006` = process_casen(prep_casen06),
-                   `2015` = process_casen(prep_casen15),
-                   `2022` = process_casen(prep_casen22, hog_extra = hog_extra_casen22))
+casen_list <- list()
+
+### CASEN 2000
+ing <- read_casen("casen2000_ingresos") %>%
+  transmute(id_per = paste(segmento, folio, o, sep = "-"),
+            ing_ven_agr = yvpaaj * 2.246,
+            ing_con_agr = yac2aj * 2.246)
+
+casen_list$`2000` <- read_casen("casen2000") %>%
+  mutate(id_hog = paste(segmento, folio, sep = "-"),
+         id_per = paste(segmento, folio, o, sep = "-"),
+         jh = recode_jh(pco1),
+         rur = recode_rur(z),
+         nedu = recode_nedu(edad, educ, 0:3, 4:5, 6:7, 8:9),
+         pue = factor(case_when(etnia > 0 ~ "Pertenece",
+                                etnia == 0 ~ "No pertenece"), levels = lev_pue),
+         sfdt = recode_sfdt(edad, activ),
+         cise = factor(case_when(sfdt == "Ocupado" & o10 == 1 ~ "Empleador o patrón",
+                                 sfdt == "Ocupado" & o10 == 2 ~ "Trabajador por cuenta propia",
+                                 sfdt == "Ocupado" & o10 %in% c(3:7, 9) ~ "Asalariado",
+                                 sfdt == "Ocupado" & o10 == 8 ~ "Familiar no remunerado"), levels = lev_cise),
+         ciiu = factor(case_when(sfdt == "Ocupado" & rama == 1 ~ lev_ciiu[1],
+                                 sfdt == "Ocupado" & rama %in% 2:4 ~ lev_ciiu[2],
+                                 sfdt == "Ocupado" & rama == 5 ~ lev_ciiu[3],
+                                 sfdt == "Ocupado" & rama == 6 ~ lev_ciiu[4],
+                                 sfdt == "Ocupado" & rama == 7 ~ lev_ciiu[5],
+                                 sfdt == "Ocupado" & rama %in% 8:9 ~ lev_ciiu[6],
+                                 sfdt == "Ocupado" & o10 %in% 6:7 ~ lev_ciiu[7]), levels = lev_ciiu),
+         ciuo = recode_ciuo(if_else(sfdt == "Ocupado", oficio - 1, NA)), # oficio is coded 1-10 (11 = no answer)
+         cont = recode_cont(sfdt, cise, o11 <= 3),
+         ytrab = yopraj * 2.246,
+         htrab = na_if(o14, 999),
+         temp = recode_temp(o15),
+         jparc = o29,
+         classify_afc(cise, rama = o9, ocup = o8,
+                      rama_core = c(1110, 1120, 1130),
+                      ocup_core = c(6000:6112, 6114:6129, 9200:9211),
+                      ocup_cond = c(6113, 6210, 8331),
+                      rama_ext = c(3111:3113, 3131:3134, 6100, 6200)),
+         cod_com_res = comu,
+         tot_hog = as.numeric(o %in% 1),
+         pobre = corte,
+         decil = daur,
+         varunit = segmento,
+         varstrat = estrato) %>%
+  left_join(ing, by = "id_per") %>%
+  process_casen()
+rm(ing)
+
+### CASEN 2006
+casen_list$`2006` <- read_casen("casen2006") %>%
+  select(-expr) %>%
+  left_join(read_casen("casen2006_raking") %>%
+              select(seg, f, o, expr = expr_c2017_nm),
+            by = c("seg", "f", "o")) %>%
+  mutate(id_hog = paste(seg, f, sep = "-"),
+         id_per = paste(seg, f, o, sep = "-"),
+         jh = recode_jh(pco1),
+         rur = recode_rur(z),
+         nedu = recode_nedu(edad, educ, 0:2, 3:4, 5:6, 7:9),
+         nac = factor(case_when(t7 < 3 ~ "Chileno",
+                                t7 == 3 ~ "Extranjero"), levels = lev_nac),
+         pue = factor(case_when(t4 == 90 ~ "No pertenece",
+                                t4 < 10 ~ "Pertenece"), levels = lev_pue),
+         sfdt = recode_sfdt(edad, activ),
+         cise = factor(case_when(sfdt == "Ocupado" & o19 == 1 ~ "Empleador o patrón",
+                                 sfdt == "Ocupado" & o19 == 2 ~ "Trabajador por cuenta propia",
+                                 sfdt == "Ocupado" & o19 %in% c(3:7, 9) ~ "Asalariado",
+                                 sfdt == "Ocupado" & o19 == 8 ~ "Familiar no remunerado"), levels = lev_cise),
+         ciiu = factor(case_when(sfdt == "Ocupado" & rama == 1 ~ lev_ciiu[1],
+                                 sfdt == "Ocupado" & rama %in% 2:4 ~ lev_ciiu[2],
+                                 sfdt == "Ocupado" & rama == 5 ~ lev_ciiu[3],
+                                 sfdt == "Ocupado" & rama == 6 ~ lev_ciiu[4],
+                                 sfdt == "Ocupado" & rama == 7 ~ lev_ciiu[5],
+                                 sfdt == "Ocupado" & rama %in% 8:9 ~ lev_ciiu[6],
+                                 sfdt == "Ocupado" & o19 %in% 6:7 ~ lev_ciiu[7]), levels = lev_ciiu),
+         ciuo = recode_ciuo(if_else(sfdt == "Ocupado", oficio, NA)),
+         cont = recode_cont(sfdt, cise, o20 == 1),
+         ytrab = yopraj * 2.008,
+         htrab = na_if(o15, 999),
+         temp = recode_temp(o16),
+         jparc = o26,
+         classify_afc(cise, rama = c_o12, ocup = c_o11,
+                      rama_core = c(1110, 1120, 1130),
+                      ocup_core = c(6000:6112, 6114:6130, 9200:9211),
+                      ocup_cond = c(6113, 6210, 8331),
+                      rama_ext = c(3111:3113, 3131:3134, 6100, 6200)),
+         cod_com_res = comuna,
+         tot_hog = as.numeric(pco1 %in% 1),
+         pobre = corte,
+         decil = daur_15,
+         varunit = seg,
+         varstrat = estrato) %>%
+  process_casen()
+
+### CASEN 2015
+casen_list$`2015` <- read_casen("casen2015") %>%
+  select(-expr) %>%
+  left_join(read_casen("casen2015_raking") %>%
+              select(folio, o, expr = expr_c2017_nm),
+            by = c("folio", "o")) %>%
+  mutate(id_hog = as.character(folio),
+         id_per = paste(folio, o, sep = "-"),
+         jh = recode_jh(pco1),
+         rur = recode_rur(zona),
+         nedu = recode_nedu(edad, educ, 1:2, 3:4, 5:6, 7:12),
+         nac = factor(case_when(r1b %in% 1:2 ~ "Chileno",
+                                r1b == 3 ~ "Extranjero"), levels = lev_nac),
+         pue = factor(case_when(r3 == 10 ~ "No pertenece",
+                                r3 < 10 ~ "Pertenece"), levels = lev_pue),
+         sfdt = recode_sfdt(edad, activ),
+         cise = factor(case_when(o15 %in% 3:8 ~ "Asalariado", # Includes domestic service and armed forces
+                                 o15 == 2 ~ "Trabajador por cuenta propia",
+                                 o15 == 1 ~ "Empleador o patrón",
+                                 o15 == 9 ~ "Familiar no remunerado"), levels = lev_cise),
+         ciiu = factor(case_when(rama1 %in% 1:2 ~ lev_ciiu[1],
+                                 rama1 %in% 3:5 ~ lev_ciiu[2],
+                                 rama1 == 6 ~ lev_ciiu[3],
+                                 rama1 == 7 ~ lev_ciiu[4],
+                                 rama1 %in% 8:9 ~ lev_ciiu[5],
+                                 rama1 %in% c(10:15, 17) ~ lev_ciiu[6],
+                                 rama1 == 16 ~ lev_ciiu[7]), levels = lev_ciiu),
+         ciuo = recode_ciuo(oficio1),
+         cont = recode_cont(sfdt, cise, o17 == 1),
+         ytrab = yoprcor * 1.381,
+         htrab = na_if(o10, 999),
+         temp = recode_temp(o12),
+         conm_min = if_else(sfdt == "Ocupado" & o25a_hr >= 0 & o25a_min >= 0 & o25a_min < 60, o25a_hr * 60 + o25a_min, NA),
+         conm = factor(case_when(conm_min > 30 ~ "Commuter",
+                                 conm_min <= 30 ~ "No commuter"),
+                       levels = c("No commuter", "Commuter")),
+         jparc = o26,
+         classify_afc(cise, rama = as.integer(rama4), ocup = as.integer(oficio4),
+                      rama_core = 110:150, # Agriculture, livestock and forestry (excludes fishing)
+                      ocup_core = c(6100:6112, 6114:6130, 9210:9211),
+                      ocup_cond = c(6113, 6210, 8331),
+                      rama_ext = c(1511, 1513, 1520, 1551, 1552, 1554, 5121, 5220, 5252)),
+         ing_con_agr = y17 * 1.381,
+         ing_ven_agr = y9 * 1.381,
+         cod_com_res = as.integer(comuna),
+         tot_hog = as.numeric(pco1 %in% 1),
+         pobre = pobreza,
+         decil = dautr) %>%
+  process_casen()
+
+### CASEN 2022
+casen_list$`2022` <- read_casen("casen2022") %>%
+  mutate(id_hog = as.character(folio),
+         id_per = paste(folio, id_persona, sep = "-"),
+         jh = recode_jh(pco1_a),
+         rur = recode_rur(area),
+         nedu = recode_nedu(edad, educ, 1:2, 3:4, 5:6, 7:12),
+         nac = factor(case_when(lugar_nac == 0 ~ "Chileno",
+                                lugar_nac == 1 ~ "Extranjero"), levels = lev_nac),
+         pue = factor(case_when(r3 == 11 ~ "No pertenece",
+                                r3 < 11 ~ "Pertenece"), levels = lev_pue),
+         sfdt = recode_sfdt(edad, activ),
+         est_tra = factor(case_when(edad < 15 ~ "Menor de 15 años",
+                                    activ %in% 1:2 & e3 == 1 ~ "Estudia y trabaja", # Or looks for work
+                                    activ %in% 1:2 & e3 == 2 ~ "Sólo trabaja",
+                                    activ == 3 & e3 == 1 ~ "Sólo estudia",
+                                    activ == 3 & e3 == 2 ~ "No estudia ni trabaja"),
+                          levels = c("Menor de 15 años", "Estudia y trabaja", "Sólo trabaja", "Sólo estudia", "No estudia ni trabaja")),
+         cise = factor(case_when(sfdt == "Ocupado" & o15 %in% 3:8 ~ "Asalariado", # Includes domestic service and armed forces
+                                 sfdt == "Ocupado" & o15 == 2 ~ "Trabajador por cuenta propia",
+                                 sfdt == "Ocupado" & o15 == 1 ~ "Empleador o patrón",
+                                 sfdt == "Ocupado" & o15 == 9 ~ "Familiar no remunerado"), levels = lev_cise),
+         ciiu = factor(case_when(rama1 < 0 ~ NA,
+                                 rama1 == 1 ~ lev_ciiu[1],
+                                 rama1 %in% 2:5 ~ lev_ciiu[2],
+                                 rama1 == 6 ~ lev_ciiu[3],
+                                 rama1 == 7 ~ lev_ciiu[4],
+                                 rama1 %in% 8:9 ~ lev_ciiu[5],
+                                 rama1 %in% 10:20 ~ lev_ciiu[6],
+                                 rama4 >= 9701 ~ lev_ciiu[7]), levels = lev_ciiu),
+         ciuo = recode_ciuo(oficio1_08),
+         cont = recode_cont(sfdt, cise, o19 == 1),
+         sii = factor(case_when(sfdt == "Ocupado" & cise %in% c("Trabajador por cuenta propia", "Empleador o patrón") & o16 == 1 ~ "Registrada en el SII",
+                                sfdt == "Ocupado" & cise %in% c("Trabajador por cuenta propia", "Empleador o patrón") & o16 %in% c(2, 88) ~ "No registrada en el SII"),
+                      levels = c("No registrada en el SII", "Registrada en el SII")),
+         ytrab = (yoprcor + y0901) * 1.039,
+         htrab = if_else(o10 > 0, o10, NA),
+         temp = recode_temp(o12),
+         conm_min = if_else(sfdt == "Ocupado" & o28a_hr >= 0 & o28a_min >= 0, o28a_hr * 60 + o28a_min, NA),
+         conm = factor(case_when(conm_min > 30 ~ "Commuter",
+                                 conm_min <= 30 ~ "No commuter"),
+                       levels = c("No commuter", "Commuter")),
+         jparc = o29,
+         classify_afc(cise, rama = rama4, ocup = oficio4_08,
+                      rama_core = 100:200, # Agriculture, livestock and forestry (excludes fishing)
+                      ocup_core = c(6110:6112, 6114:6130, 6310:6330, 9210:9213),
+                      ocup_cond = c(6113, 8341),
+                      rama_ext = c(1001:1003, 1101, 1102, 4801:4803, 4809)),
+         # Self-reported activity description mentions agriculture, livestock or peasantry
+         glosa_afc = as.numeric(cise_ind == 1 & coalesce(str_detect(o9a, regex("ganade|agric|agríc|campes", ignore_case = TRUE)), FALSE)),
+         ing_con_agr = yac2 * 1.039,
+         ing_ven_agr = coalesce(y0901 * 1.039, 0),
+         cod_com_res = as.integer(str_sub(estrato, 1, str_length(estrato) - 2)),
+         tot_hog = as.numeric(pco1_a %in% 1),
+         pobre = pobreza,
+         decil = dautr) %>%
+  process_casen()
 
 casen_mie <- map(casen_list, "mie") %>%
   bind_rows(.id = "año") %>%

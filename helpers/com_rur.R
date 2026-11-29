@@ -4,8 +4,6 @@
 if (!require("pacman")) install.packages("pacman")
 pacman::p_load(dplyr, sf, zip)
 
-source("helpers/capwords.R") # Capwords Helper
-
 
 
 ### From 2017 Census (Instituto Nacional de Estadisticas)
@@ -40,8 +38,9 @@ com17 <- st_read(dsn = shp[1], as_tibble = TRUE, quiet = FALSE)%>%
                                   pct_rur>=50 ~ "Rural",
                                   pct_rur<15 | pop >= 50000~ "Urbana"),
                         levels=c("Metropolitana", "Urbana", "Mixta", "Rural")))%>%
-  mutate(nom_com=tolower(nom_com), # capwords function
-         nom_com=capwords(nom_com))
+  mutate(nom_com=tolower(nom_com), # Capitalizes the first letter of each word
+         nom_com=sapply(strsplit(nom_com, split = " "),
+                        \(w) paste(toupper(substring(w, 1, 1)), substring(w, 2), sep = "", collapse = " ")))
 
 rm(destino, shp, url, zipfile)
 

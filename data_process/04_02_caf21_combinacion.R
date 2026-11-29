@@ -112,7 +112,10 @@ caf21 <- caf21 %>%
                                cues == "Abreviado" ~ n_rub_agr_aut + n_rub_gan_aut),
          n_rub_com = case_when(cues == "Extendido" ~ n_rub_agr_com + n_rub_gan_com + n_rub_pos_com,
                                cues == "Abreviado" ~ n_rub_agr_com + n_rub_gan_com)) %>%
-  add_sup_pct()
+  group_by(cod_com_0721) %>% # Municipality percentile of farm land (only for peasant households)
+  mutate(sup_tot_pct = if_else(hog_afc_est == 1, 100 * ecdf(sup_tot)(sup_tot), NA),
+         sup_apr_pct = if_else(hog_afc_est == 1, 100 * ecdf(sup_apr)(sup_apr), NA)) %>%
+  ungroup()
 
 
 # SAVING ------------------------------------------------------------------

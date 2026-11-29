@@ -1,5 +1,5 @@
 ### CAF HELPERS ###
-# Functions shared by the CAF 2007 and CAF 2021 processing scripts.
+# Objects and functions shared by the CAF 2007 and CAF 2021 processing scripts.
 
 library(dplyr)
 
@@ -16,16 +16,16 @@ umbrales_gan <- c(bov = 10, equ = 10, ani_may = 10,
 
 lev_rubro <- c("Sin producción", "Autoconsumo", "Comercialización")
 
-cat_rubro <- function(x, umbral) {
-  factor(case_when(x == 0 ~ "Sin producción",
-                   x > 0 & x <= umbral ~ "Autoconsumo",
-                   x > umbral ~ "Comercialización"),
-         levels = lev_rubro)
-}
-
-# Adds {prefijo}{rubro}_cat for each rubro in umbrales (e.g. sup_hor -> sup_hor_cat)
+# Adds {prefijo}{rubro}_cat for each rubro in umbrales (e.g. sup_hor -> sup_hor_cat): no production, self-consumption
+# (up to the threshold) or commercial production (above the threshold)
 clasificar_rubros <- function(df, umbrales, prefijo) {
-  for (r in names(umbrales)) df[[paste0(prefijo, r, "_cat")]] <- cat_rubro(df[[paste0(prefijo, r)]], umbrales[[r]])
+  for (r in names(umbrales)) {
+    x <- df[[paste0(prefijo, r)]]
+    df[[paste0(prefijo, r, "_cat")]] <- factor(case_when(x == 0 ~ "Sin producción",
+                                                         x > 0 & x <= umbrales[[r]] ~ "Autoconsumo",
+                                                         x > umbrales[[r]] ~ "Comercialización"),
+                                               levels = lev_rubro)
+  }
   df
 }
 
@@ -43,36 +43,8 @@ add_rubro_dummies <- function(df, cats, grupo) {
   df
 }
 
-### Land tenure regime
+### Land tenure regime (levels; formal tenure and ownership are recoded in each processing script)
 lev_reg_ten <- c("Propiedad inscrita", "Propiedad no inscrita", "Arriendo", "Mediería", "Goce o regalía", "Cesión", "Ocupación")
-
-recode_tenencia <- function(df) {
-  df %>%
-    mutate(for_ten = factor(case_when(reg_ten %in% c("Propiedad inscrita", "Arriendo") ~ "Tenencia formal",
-                                      reg_ten %in% lev_reg_ten[-c(1, 3)] ~ "Tenencia precaria"),
-                            levels = c("Tenencia formal", "Tenencia precaria")),
-           pro_ten = factor(case_when(reg_ten %in% c("Propiedad inscrita", "Propiedad no inscrita") ~ "Propietario",
-                                      reg_ten %in% lev_reg_ten[-(1:2)] ~ "No propietario"),
-                            levels = c("Propietario", "No propietario")))
-}
-
-### Share of farm income in total household income
-recode_pct_ing_pre <- function(x) {
-  factor(case_when(x == 1 ~ "75% - 100%",
-                   x == 2 ~ "50% - 75%",
-                   x == 3 ~ "25% - 50%",
-                   x == 4 ~ "0% - 25%"),
-         levels = c("0% - 25%", "25% - 50%", "50% - 75%", "75% - 100%"))
-}
-
-### Municipality percentile of farm land (only for peasant households)
-add_sup_pct <- function(df) {
-  df %>%
-    group_by(cod_com_0721) %>%
-    mutate(sup_tot_pct = if_else(hog_afc_est == 1, 100 * ecdf(sup_tot)(sup_tot), NA),
-           sup_apr_pct = if_else(hog_afc_est == 1, 100 * ecdf(sup_apr)(sup_apr), NA)) %>%
-    ungroup()
-}
 
 ### Share of irrigated area
 pct_rie <- function(rie, sec) rie * 100 / (rie + sec)

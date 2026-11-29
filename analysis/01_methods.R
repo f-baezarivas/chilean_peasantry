@@ -27,15 +27,6 @@ caf21_hog <- readRDS("output/caf21_hog.rds")
 caf21 <- readRDS("output/caf21.rds")
 
 pct <- function(x) round(100 * mean(x), 1)
-var_pct <- function(t1, t0) round(100 * (t1 - t0) / t0, 1)
-
-# Reads a productive-questionnaire file of CAF 2021 (UTF-8, decimal comma), as in data_process/04_caf21.R
-read_caf21 <- function(file) {
-  read_delim(file.path("input/caf21", paste0(file, ".csv")), delim = ";", locale = locale(decimal_mark = ","),
-             trim_ws = TRUE, show_col_types = FALSE, name_repair = "minimal") %>%
-    select(which(names(.) != "")) %>%
-    rename_with(tolower)
-}
 
 methods <- list()
 
@@ -90,7 +81,7 @@ tab_n <- tibble(
                 "caf21_pre, UAC (cues == Abreviado)"),
   n_2021 = c(n21_tot, n21_ext, n21_hog, n21_tot - n21_ext)) %>%
   mutate(var_abs = if_else(row_number() <= 3, n_2021 - n_2007, NA),
-         var_pct = if_else(row_number() <= 3, var_pct(n_2021, n_2007), NA),
+         var_pct = if_else(row_number() <= 3, round(100 * (n_2021 - n_2007) / n_2007, 1), NA),
          pct_excluidos_2007 = if_else(row_number() == 4, round(100 * n_2007 / n07_tot, 1), NA),
          pct_excluidos_2021 = if_else(row_number() == 4, round(100 * n_2021 / n21_tot, 1), NA))
 # Expected: magnitude 220,038 -> 149,258 (-70,780; -32.1%). Characterization: 176,464 in 2007; 114,996 (productive)
@@ -117,7 +108,11 @@ grupos <- caf21_pre %>%
                               cues == "Extendido" & hog_afc_est == 0 ~ "UPA no campesinas (extendido)",
                               cues == "Abreviado" & hog_afc_est == 0 ~ "UAC sin producción (abreviado)"))
 
-predios <- read_caf21("seccion_8") %>%
+# Productive-questionnaire file of CAF 2021 (UTF-8, decimal comma), read as in data_process/04_caf21.R
+predios <- read_delim("input/caf21/seccion_8.csv", delim = ";", locale = locale(decimal_mark = ","),
+                      trim_ws = TRUE, show_col_types = FALSE, name_repair = "minimal") %>%
+  select(which(names(.) != "")) %>%
+  rename_with(tolower) %>%
   group_by(guid) %>%
   summarise(n_pre = n_distinct(establecimiento, predio),
             n_com = n_distinct(cut_comuna)) %>%
@@ -206,18 +201,16 @@ emp <- caf21 %>%
   filter(cues == "Extendido") %>%
   mutate(clasificacion_hogar = if_else(is.na(hog_afc_est_mis), "Imputada", "Observada"))
 
-validacion <- function(d) {
-  summarise(d,
-            pares = n(),
+# Pairs by classification of the household questionnaire (observed or imputed) and all pairs (Total)
+emp <- select(emp, clasificacion_hogar, hog_afc_est_hp, hog_afc_est)
+tab_validacion <- bind_rows(emp, mutate(emp, clasificacion_hogar = "Total")) %>%
+  group_by(clasificacion_hogar) %>%
+  summarise(pares = n(),
             coincidencia = pct(hog_afc_est_hp == hog_afc_est),
             sensibilidad = pct(hog_afc_est_hp[hog_afc_est == 1] == 1), # Peasant (productive) classified as peasant
             especificidad = pct(hog_afc_est_hp[hog_afc_est == 0] == 0), # Non-peasant classified as non-peasant
             falsos_positivos = sum(hog_afc_est_hp == 1 & hog_afc_est == 0),
             falsos_negativos = sum(hog_afc_est_hp == 0 & hog_afc_est == 1))
-}
-
-tab_validacion <- bind_rows(emp %>% group_by(clasificacion_hogar) %>% validacion(),
-                            emp %>% validacion() %>% mutate(clasificacion_hogar = "Total"))
 print(as.data.frame(tab_validacion))
 rm(emp)
 
@@ -285,7 +278,7 @@ tab_no_logro <- tibble(
   hogares_2021 = c(n21_tot, round(sum(proy_pre$peso_no_logro)))) %>%
   mutate(hogares_2007 = n07_tot,
          var_abs = hogares_2021 - hogares_2007,
-         var_pct = var_pct(hogares_2021, hogares_2007))
+         var_pct = round(100 * (hogares_2021 - hogares_2007) / hogares_2007, 1))
 print(as.data.frame(tab_no_logro))
 
 ### 4.3 Projection of the characterization

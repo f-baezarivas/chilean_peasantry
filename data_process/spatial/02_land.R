@@ -33,54 +33,53 @@ land_files <- tibble::tribble(
   11,   "2020-2022", "cbn_r11reg_2020_2022",
   12,   "2017-2019", "cbn_2017_2019_r12")
 
-# Returns the shapefile of a region, downloading and extracting it into land_dir the first time
-land_shp <- function(file) {
-  dir <- file.path(land_dir, file)
-  if (!dir.exists(dir)) {
-    dir.create(land_dir, showWarnings = FALSE, recursive = TRUE)
-    rar <- file.path(tempdir(), paste0(file, ".rar"))
-    options(timeout = max(3600, getOption("timeout")))
-    download.file(paste0(land_url, "/", file, ".rar"), rar, mode = "wb")
-    archive_extract(rar, dir = paste0(dir, ".part"), files = which(archive(rar)$size > 0)) # Skips directory entries
-    file.rename(paste0(dir, ".part"), dir)
-    unlink(rar)
-  }
-  shp <- list.files(dir, pattern = "\\.shp$", recursive = TRUE, full.names = TRUE)
-  stopifnot(length(shp) == 1)
-  shp
-}
-
-# Reverts text encoded twice as UTF-8 (e.g. "AgrÃ­cola" in regions 11 and 12)
-fix_utf8 <- function(x) {
-  y <- iconv(x, from = "UTF-8", to = "latin1")
-  Encoding(y) <- "UTF-8"
-  ifelse(grepl("\u00c3", x) & !is.na(y) & validUTF8(y), y, x)
-}
-
-# Reads the agricultural land and grasslands of a regional layer, with the same variables in all regions.
-# The land-use codes are the same in all regions: id_uso 2 is agricultural land (id_subuso 1 farmland,
-# 2 crop-grassland rotation), and id_uso 3, id_subuso 1, id_estruc 3 and 4 are annual and perennial grasslands.
-land_read <- function(shp) {
-  layer <- st_layers(shp)$name
-  st_read(shp, quiet = TRUE, query = paste0(
-    "SELECT * FROM \"", layer, "\" WHERE CAST(id_uso AS integer) = 2 OR (CAST(id_uso AS integer) = 3 AND ",
-    "CAST(id_subuso AS integer) = 1 AND CAST(id_estruc AS integer) IN (3, 4))")) %>%
-    rename_with(tolower) %>%
-    rename(any_of(c(codcom = "codcomun", uso_tierra = "uso_tierr"))) %>% # Region 8 (2015) and region 9 (2017)
-    select(codreg, codcom, id_uso, id_subuso, id_estruc, uso, subuso, uso_tierra, estructura, superf_ha) %>%
-    mutate(across(codreg:id_estruc, as.integer),
-           across(uso:estructura, ~ trimws(fix_utf8(.x))),
-           superf_ha = as.numeric(superf_ha),
-           source = tools::file_path_sans_ext(basename(shp))) %>%
-    st_zm() %>% # Regions 3 and 15 are XYZ
-    st_transform(32719) %>% # Some regions are in UTM 18S
-    st_cast("MULTIPOLYGON")
-}
-
 ### National land-use layer
 # Built from the regional shapefiles only when land_gpkg does not exist yet; otherwise uso_suelo is read from it
 land_new <- !file.exists(land_gpkg)
-if (land_new) land_use <- do.call(rbind, lapply(sapply(land_files$file, land_shp), land_read))
+if (land_new) {
+  # Shapefile of each region, downloaded and extracted into land_dir the first time
+  land_shps <- sapply(land_files$file, function(file) {
+    dir <- file.path(land_dir, file)
+    if (!dir.exists(dir)) {
+      dir.create(land_dir, showWarnings = FALSE, recursive = TRUE)
+      rar <- file.path(tempdir(), paste0(file, ".rar"))
+      options(timeout = max(3600, getOption("timeout")))
+      download.file(paste0(land_url, "/", file, ".rar"), rar, mode = "wb")
+      archive_extract(rar, dir = paste0(dir, ".part"), files = which(archive(rar)$size > 0)) # Skips directory entries
+      file.rename(paste0(dir, ".part"), dir)
+      unlink(rar)
+    }
+    shp <- list.files(dir, pattern = "\\.shp$", recursive = TRUE, full.names = TRUE)
+    stopifnot(length(shp) == 1)
+    shp
+  })
+
+  # Agricultural land and grasslands of each regional layer, with the same variables in all regions.
+  # The land-use codes are the same in all regions: id_uso 2 is agricultural land (id_subuso 1 farmland,
+  # 2 crop-grassland rotation), and id_uso 3, id_subuso 1, id_estruc 3 and 4 are annual and perennial grasslands.
+  land_use <- do.call(rbind, lapply(land_shps, function(shp) {
+    layer <- st_layers(shp)$name
+    st_read(shp, quiet = TRUE, query = paste0(
+      "SELECT * FROM \"", layer, "\" WHERE CAST(id_uso AS integer) = 2 OR (CAST(id_uso AS integer) = 3 AND ",
+      "CAST(id_subuso AS integer) = 1 AND CAST(id_estruc AS integer) IN (3, 4))")) %>%
+      rename_with(tolower) %>%
+      rename(any_of(c(codcom = "codcomun", uso_tierra = "uso_tierr"))) %>% # Region 8 (2015) and region 9 (2017)
+      select(codreg, codcom, id_uso, id_subuso, id_estruc, uso, subuso, uso_tierra, estructura, superf_ha) %>%
+      mutate(across(codreg:id_estruc, as.integer),
+             # Reverts text encoded twice as UTF-8 (e.g. "AgrÃ­cola" in regions 11 and 12)
+             across(uso:estructura, \(x) {
+               y <- iconv(x, from = "UTF-8", to = "latin1")
+               Encoding(y) <- "UTF-8"
+               trimws(ifelse(grepl("\u00c3", x) & !is.na(y) & validUTF8(y), y, x))
+             }),
+             superf_ha = as.numeric(superf_ha),
+             source = tools::file_path_sans_ext(basename(shp))) %>%
+      st_zm() %>% # Regions 3 and 15 are XYZ
+      st_transform(32719) %>% # Some regions are in UTM 18S
+      st_cast("MULTIPOLYGON")
+  }))
+  rm(land_shps)
+}
 
 ### Agricultural land use
 # Land-use categories from uso_tierra, which is written differently across regions.
