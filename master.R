@@ -40,6 +40,11 @@ source("data_process/04_02_caf21_combinacion.R") # CAF 2021: peasant households 
 #      the classification of the productive questionnaire (hog_afc_est; hog_afc_est_hp is the household one)
 #    The number of peasant workers is a characterization variable: in 2021 it is only known for extended units, so
 #    it is compared with the workers of 2007 households with cues_21 == "Extendido".
+#    Note (27-11-2026): CAF 2007 recorded members almost only for producers living on the farm, so worker totals are
+#    not comparable. Exception: Figure 1 (analysis/02_results_sec5.R) reports the mean number of peasant workers
+#    per peasant household with all households with members (2007: both segments of cues_21; 2021: extended), next
+#    to CASEN. Its annex reports these means by segment and quantifies the bias of the 2007 means with the 2021 gap
+#    between producers living and not living on the farm (dp10).
 #
 # 3. UAC (caf21_pre or caf21 with cues == "Abreviado") are described separately, with the variables of the
 #    abbreviated questionnaire (land use, presence of livestock species, production lines, location).

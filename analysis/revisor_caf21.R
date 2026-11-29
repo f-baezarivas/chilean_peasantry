@@ -3,6 +3,7 @@
 # 2. Possible duplicates between productive units and households (household members)
 # 3. 2021 universe harmonized with the CAF 2007 minimums
 # 4. Sensitivity of the 2007 characterization to the 2021 extended-questionnaire criterion
+# 5. Households of producers living and not living on the farm (CAF 2021): size and peasant workers
 # Uses the output files of data_process/ and the CAF 2021 .csv files cached in input/caf21.
 # Blocks 3 and 4 support the analysis rules in master.R (23-11-2026): counts use the full universes, with block 3 as
 # a sensitivity check, and characterization compares 2007 households with cues_21 == "Extendido" with the 2021
@@ -217,3 +218,80 @@ res_07 <- bind_rows(caf07_afc %>% resumen_07() %>% mutate(grupo = "Todos los hog
   mutate(across(where(is.double), ~ round(.x, 2)))
 
 print(as.data.frame(t(data.frame(res_07, row.names = "grupo"))))
+
+
+
+
+# 5. HOUSEHOLDS OF PRODUCERS LIVING AND NOT LIVING ON THE FARM (CAF 2021) ------
+# CAF 2007 recorded household members almost only for producers living on the farm (76,095 peasant households
+# without members), while CAF 2021 recorded them for every producer of the extended questionnaire who is a natural
+# person, wherever they live (dp10: "¿El/la productor/a vive en la UPA?"; 1 = yes, 2 = no, 3 = does not know,
+# excluded). This block uses CAF 2021 to assess how much the households not living on the farm differ, and whether
+# an expansion factor for 2007 based on observable characteristics would correct the bias:
+#   (a) Mean size (members) and peasant workers (afc_est) by residence.
+#   (b) Gap between residents and non-residents, raw and adjusted (linear regression) for: sex, age (quadratic),
+#       education and indigenous people of the producer; region; log of total surface; number of commercial
+#       production lines (capped at 3); share of household income from the farm. Missing values of the categorical
+#       variables (education 22%, income share 30%) enter as a "no data" category.
+#   (c) Simulation of the 2007 correction: the mean of all households estimated only with residents, weighted by
+#       1 / P(lives on the farm | covariates) (logit with the same covariates), compared with the true mean.
+# Base: caf21 (households matched one-to-one with their extended productive questionnaire), hog_afc_est == 1.
+# Type of farm (te in 2007) is not used: no direct equivalent was identified in CAF 2021.
+# Result (27-11-2026): non-residents have 0.29 fewer members (1.96 vs 2.25) and 0.32 fewer peasant workers (1.25 vs
+# 1.57); covariates explain 13% and 26% of these gaps, and the weighting corrects only 22% and 31% of the bias of
+# using residents only (members: 2.25 residents, 2.24 weighted, 2.21 all; workers: 1.57, 1.55 and 1.53).
+
+caf21 <- readRDS("output/caf21.rds")
+
+viv21 <- caf21 %>%
+  filter(cues == "Extendido", hog_afc_est == 1, dp10 %in% 1:2, !is.na(edad_jh)) %>%
+  left_join(caf21_mie %>%
+              group_by(id_hog) %>%
+              summarise(n_tra = sum(afc_est, na.rm = TRUE)),
+            by = "id_hog") %>%
+  mutate(vive = as.numeric(dp10 == 1),
+         across(c(sex_jh, nedu_jh, pue_jh, pct_ing_pre), ~ addNA(factor(.x))),
+         reg = factor(reg),
+         log_sup = log1p(sup_tot),
+         n_rub_com_3 = pmin(n_rub_com, 3))
+rm(caf21)
+
+### (a) Means by residence
+res_viv_medias <- viv21 %>%
+  group_by(vive_upa = if_else(vive == 1, "Vive en la UPA", "No vive en la UPA")) %>%
+  summarise(hogares = n(),
+            miembros = mean(n_mie),
+            trabajadores_campesinos = mean(n_tra),
+            trabajadores_por_miembro = mean(n_tra / n_mie),
+            edad_productor = mean(edad_jh),
+            superficie_mediana = median(sup_tot)) %>%
+  mutate(across(where(is.double), ~ round(.x, 2)))
+print(as.data.frame(res_viv_medias))
+
+### (b) Raw and adjusted gaps
+covariables <- ~ sex_jh + poly(edad_jh, 2) + nedu_jh + pue_jh + reg + log_sup + n_rub_com_3 + pct_ing_pre
+
+res_viv_brechas <- map(c("n_mie", "n_tra"), function(y) {
+  tibble(variable = y,
+         brecha_bruta = coef(lm(reformulate("vive", y), viv21))[["vive"]],
+         brecha_ajustada = coef(lm(update(covariables, paste(y, "~ . + vive")), viv21))[["vive"]])
+}) %>%
+  list_rbind() %>%
+  mutate(pct_explicado = 100 * (1 - brecha_ajustada / brecha_bruta),
+         across(where(is.double), ~ round(.x, 3)))
+print(as.data.frame(res_viv_brechas))
+
+### (c) Simulation of an expansion factor for 2007
+viv21$p_vive <- predict(glm(update(covariables, vive ~ .), family = binomial, data = viv21), type = "response")
+residentes <- filter(viv21, vive == 1)
+
+res_viv_ponderacion <- tibble(
+  variable = c("n_mie", "n_tra"),
+  todos = c(mean(viv21$n_mie), mean(viv21$n_tra)),
+  solo_residentes = c(mean(residentes$n_mie), mean(residentes$n_tra)),
+  residentes_ponderados = c(weighted.mean(residentes$n_mie, 1 / residentes$p_vive),
+                            weighted.mean(residentes$n_tra, 1 / residentes$p_vive))) %>%
+  mutate(pct_sesgo_corregido = 100 * (solo_residentes - residentes_ponderados) / (solo_residentes - todos),
+         across(where(is.double), ~ round(.x, 3)))
+print(as.data.frame(res_viv_ponderacion))
+rm(viv21, residentes, covariables)
