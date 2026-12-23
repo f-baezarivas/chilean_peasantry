@@ -211,21 +211,18 @@ ggsave("output/fig1.png", fig1, width = 15, height = 7, dpi = 300, bg = "white")
 # 4. TABLE 2 -------------------------------------------------------------------
 # Demographic characteristics of peasant households, 2000-2022: rows of Table 7.1 of the thesis (Sub-estudio 2
 # (250705).R, "Caracterización de los hogares: sub-dimensión estructura familiar") used in the article.
-#   - Households with data (n_hog): households of each source used in the table (CASEN: expanded), not the number of
-#     peasant households of Figure 1 (section 1.3).
 #   - CASEN: peasant households (hog_afc_amp == 1), weighted with expr. Only point estimates are reported, so the
 #     sample design is not needed.
 #   - CAF 2007: extended segment (analysis rule 2). The thesis used all peasant households; these values are kept in
 #     results$tab2_dat as "CAF 2007 total", but not reported in the table.
 #   - CAF 2021: household questionnaire (caf21_hog).
-# Means and percentages exclude missing values of each variable. In the CAF: number and age of members, only
-# households with members recorded (2007: 65.3% of the extended segment, see section 2); education of the producer,
-# missing for 7.3% (2007) and 21.8% (2021) of the households.
+# Means and percentages exclude missing values of each variable. In the CAF, member variables (number and age of
+# members) and producer variables have different numbers of households with data (results$tab2_n), reported in the
+# note of the CAF columns.
 
 ### 4.1 Indicators by source
 tab2_filas <- tribble(
   ~variable,   ~tipo,   ~etiqueta,
-  "n_hog",     "n",     "Hogares con datos¹",
   "n_mie",     "media", "Número de miembros²",
   "n_menores", "media", "Menores de 15 años²",
   "n_adultos", "media", "15-64 años²",
@@ -261,19 +258,25 @@ tab2_hog <- list(
 
 results$tab2_dat <- tab2_hog %>%
   group_by(fuente) %>%
-  summarise(across(-peso, \(x) weighted.mean(x, peso, na.rm = TRUE)), n_hog = sum(peso)) %>%
+  summarise(across(-peso, \(x) weighted.mean(x, peso, na.rm = TRUE))) %>%
   pivot_longer(-fuente, names_to = "variable", values_to = "val")
 
+# Households with data for each variable (CASEN: sample households). Expected (CAF 2007 / CAF 2021): members 115,150 /
+# 115,110; age of the producer 163,710 / 115,109; education 163,633 / 89,998; sex 165,200 / 114,070; indigenous
+# people 165,200 / 114,069.
+results$tab2_n <- tab2_hog %>%
+  group_by(fuente) %>%
+  summarise(across(-peso, \(x) sum(!is.na(x))))
+print(as.data.frame(results$tab2_n))
+
 ### 4.2 Table
-# Expected (CASEN 2000 / CASEN 2006 / CAF 2007 / CASEN 2015 / CAF 2021 / CASEN 2022): households with data 134,099 /
-# 136,029 / 176,464 / 112,822 / 115,110 / 95,820; members 4.16 / 3.85 / 3.48 /
+# Expected (CASEN 2000 / CASEN 2006 / CAF 2007 / CASEN 2015 / CAF 2021 / CASEN 2022): members 4.16 / 3.85 / 3.48 /
 # 3.29 / 2.19 / 2.95; age 54.15 / 55.42 / 57.92 / 55.89 / 59.61 / 56.45; female 13.5 / 16.9 / 29.7 / 19.7 / 33.1 / 31.9%.
 results$tab2 <- expand_grid(tab2_filas, fuente = c("CASEN 2000", "CASEN 2006", "CAF 2007", "CASEN 2015", "CAF 2021",
                                                    "CASEN 2022")) %>%
   left_join(results$tab2_dat, by = c("variable", "fuente")) %>%
   mutate(val = case_when(tipo == "" ~ "",
                          is.na(val) ~ "-",
-                         tipo == "n" ~ formatC(val, format = "f", digits = 0, big.mark = ","),
                          tipo == "media" ~ sprintf("%.2f", val),
                          tipo == "pct" ~ sprintf("%.1f%%", val))) %>%
   select(variable, Característica = etiqueta, fuente, val) %>%
@@ -287,11 +290,15 @@ tab2 <- flextable(select(results$tab2, -variable)) %>%
   bold(i = !tab2_sub, j = 1) %>%
   padding(i = tab2_sub, j = 1, padding.left = 15) %>%
   align(j = -1, align = "center", part = "all") %>%
+  set_header_labels(`CAF 2007` = "CAF 2007¹", `CAF 2021` = "CAF 2021¹") %>%
   set_caption("Tabla 2. Características demográficas de los hogares campesinos (2000-2022)") %>%
   add_footer_lines(c(
-    paste("¹ En CASEN, hogares campesinos expandidos; en CAF, hogares campesinos con cuestionario",
-          "extendido (2021) o que lo habrían respondido (2007). En el CAF 2007, el número de miembros y su composición",
-          "por edad se calculan sólo con los 115,150 hogares (de 176,464) que tienen miembros registrados."),
+    paste("¹ Hogares campesinos con cuestionario extendido en 2021 (2 ha o más, o con ventas) y, en 2007, los que lo",
+          "habrían respondido (2 ha o más, o al menos un rubro comercial). Se",
+          "excluye el resto porque el cuestionario abreviado de 2021 no incluyó datos del hogar.",
+          "En CAF 2007 los datos del productor se calculan para todas las explotaciones con datos disponibles (176,464)",
+          "mientras que los datos de los miembros sólo con los hogares que residían en la explotación para los cuales se",
+          "registró la información (115,150). En el CAF 2021 son todos los hogares con cuestionario extendido (115,110)."),
     "² Media.",
     "Fuente: elaboración propia en base a datos de CASEN 2000-2022 y CAF 2007-2021.")) %>%
   fontsize(size = 9, part = "all") %>%
