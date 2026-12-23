@@ -1,7 +1,8 @@
 ### SECTION 5: RESULTS (FIRST SECTION) ###
 # Number of peasant households and mean number of peasant workers per peasant household, 2000-2022 (CAF 2007, CAF
-# 2021 and CASEN), Figure 1 and Table 2 (demographic characteristics of the households). The annex reports the mean
-# number of members and peasant workers per peasant household by segment, with the bias of the CAF 2007 means.
+# 2021 and CASEN), Figure 1, change in the number of households by municipality (CAF 2007-2021) and Table 2
+# (demographic characteristics of the households). The annex reports the mean number of members and peasant
+# workers per peasant household by segment, with the bias of the CAF 2007 means.
 # The estimates follow the thesis script (Sub-estudio 2 (250705).R, "La evolución del número de trabajadores y
 # hogares campesinos 2000-2022"), without the sources not used here (CPV 2002, ENE, EME):
 #   - CASEN: broad definition (hog_afc_amp, afc_amp), expanded totals and means with the sample design of each year
@@ -156,6 +157,39 @@ results$dist_tra <- map2(list(hog07, filter(hog07, cues_21 == "Extendido"), hog2
   list_rbind()
 print(as.data.frame(mutate(results$dist_tra, pct = round(pct, 1))))
 
+### 2.5 CAF: peasant households by number of members
+# Distribution (1 to 7, 8 or more members) of the peasant households with members recorded (section 2.1): CAF 2007
+# total and extended segment, and CAF 2021. Compare percentages, not counts: in 2007 members were recorded almost only
+# for producers living on the farm. "Residentes": only producers living on the farm (vive).
+# Expected (% of one-person households): 2007 total 12.4; 2007 extended 12.5; 2021 37.0; residents, 2007 extended 12.3
+# and 2021 34.0.
+results$dist_mie <- map2(list(hog07, filter(hog07, cues_21 == "Extendido"), hog21,
+                              filter(hog07, cues_21 == "Extendido", vive), filter(hog21, vive)),
+                         c("CAF 2007 total", "CAF 2007 extendido", "CAF 2021", "CAF 2007 extendido, residentes",
+                           "CAF 2021, residentes"), function(h, censo) {
+  h %>%
+    filter(!is.na(n_mie)) %>%
+    mutate(miembros = cut(n_mie, c(0:7, Inf), labels = c(1:7, "8+"))) %>%
+    count(miembros) %>%
+    mutate(censo = censo, pct = 100 * n / sum(n), .before = 1)
+}) %>%
+  list_rbind()
+print(as.data.frame(mutate(results$dist_mie, pct = round(pct, 1))))
+
+### 2.6 CAF 2021: households formed only by one or two older persons
+# Peasant households of the extended questionnaire with one or two members, all aged 65 or over (n_ancianos, as in
+# Table 2). pct: share of all peasant households of the extended questionnaire (115,110).
+# Expected: 17,288 one-person (15.0%) and 9,762 two-person households (8.5%), 27,050 in total (23.5%).
+results$hog_ancianos <- caf21_hog %>%
+  filter(hog_afc_est == 1) %>%
+  summarise(hogares = n(),
+            una_persona = sum(n_mie == 1 & n_ancianos == 1),
+            dos_personas = sum(n_mie == 2 & n_ancianos == 2),
+            una_o_dos = una_persona + dos_personas) %>%
+  pivot_longer(-hogares, names_to = "hogar", values_to = "n") %>%
+  mutate(pct = 100 * n / hogares)
+print(as.data.frame(mutate(results$hog_ancianos, pct = round(pct, 1))))
+
 
 # 3. FIGURE 1 ------------------------------------------------------------------
 # Same design as the thesis figure (fig1_tra and fig1_hog side by side, one line per source, 95% confidence
@@ -208,7 +242,116 @@ grid.arrange(fig1)
 ggsave("output/fig1.png", fig1, width = 15, height = 7, dpi = 300, bg = "white")
 
 
-# 4. TABLE 2 -------------------------------------------------------------------
+# 4. SPATIAL VARIATION OF THE NUMBER OF PEASANT HOUSEHOLDS ---------------------
+# Change in the number of peasant households by municipality between CAF 2007 and CAF 2021. Follows the thesis script
+# (Sub-estudio 1 (260424).R, sections 4.1.2 and 4.2.3), without the rural regions: here the universe is all the
+# harmonized municipalities (cod_com_0721) with peasant households. The LISA analysis (4.2.3.1) is pending.
+#   - Main estimate: full universes, as in Figure 1 (analysis rule 1).
+#   - Two checks, because the increases may depend on what each census recorded:
+#       ext: same segment in both censuses (2007: cues_21 == "Extendido"; 2021: extended questionnaire). The
+#            abbreviated questionnaire of 2021 records small units that may not have been recorded in 2007.
+#       pro: 2021 households projected with the municipal non-response (section 1.2). Upper bound, since part of the
+#            surface not achieved was not agricultural.
+
+### 4.1 Peasant households by municipality
+# Expected: 305 municipalities; 43 with increase and 262 with decrease (none without change).
+dpa_reg <- readxl::read_excel("input/dpa/dpa_codes.xlsx") %>%
+  select(cod_com_2018, cod_reg = cod_reg_2018, region = nom_reg_2018)
+
+var_com <- full_join(
+  caf07 %>%
+    filter(hog_afc_est == 1) %>%
+    group_by(cod_com_0721) %>%
+    summarise(n07 = n(), n07_ext = sum(cues_21 == "Extendido")),
+  caf21_pre %>%
+    filter(hog_afc_est == 1) %>%
+    group_by(cod_com_0721) %>%
+    summarise(n21 = n(), n21_ext = sum(cues == "Extendido")),
+  by = "cod_com_0721") %>%
+  mutate(across(c(n07, n07_ext, n21, n21_ext), \(x) coalesce(x, 0L))) %>% # One municipality without households in 2021
+  left_join(distinct(caf07, cod_com_0721, nom_com_0721), by = "cod_com_0721") %>%
+  left_join(select(pesos_no_logro, cod_com_0721, peso_no_logro), by = "cod_com_0721") %>%
+  left_join(distinct(caf21_pre, cod_com_0721, cod_com_2018_dom), by = "cod_com_0721") %>%
+  mutate(cod_com_2018_dom = coalesce(cod_com_2018_dom, cod_com_0721)) %>%
+  left_join(dpa_reg, by = c("cod_com_2018_dom" = "cod_com_2018")) %>%
+  mutate(n21_pro = n21 * coalesce(peso_no_logro, 1),
+         dif = n21 - n07,
+         var = 100 * dif / n07,
+         aumenta = n21 > n07,
+         aumenta_ext = n21_ext > n07_ext,
+         aumenta_pro = n21_pro > n07,
+         top100 = min_rank(desc(n07)) <= 100, # 100 municipalities with most peasant households in 2007
+         tam07 = cut(n07, c(0, 100, 250, 500, 1000, Inf),
+                     labels = c("1-100", "101-250", "251-500", "501-1.000", "Más de 1.000")),
+         macrozona = factor(case_when(cod_reg %in% c(15, 1:4) ~ "Norte", # Arica y Parinacota - Coquimbo
+                                      cod_reg %in% c(5, 13, 6, 7, 16, 8) ~ "Centro", # Valparaíso - Biobío
+                                      cod_reg %in% c(9, 14, 10) ~ "Sur", # La Araucanía - Los Lagos
+                                      cod_reg %in% 11:12 ~ "Austral"), # Aysén - Magallanes
+                            levels = c("Norte", "Centro", "Sur", "Austral")))
+stopifnot(!anyNA(var_com$macrozona), sum(var_com$n07) == n_hog_07, sum(var_com$n21) == n_hog_21)
+
+results$var_com <- var_com
+
+### 4.2 Municipalities with increase and decrease
+# By number of households in 2007, macrozone and region: municipalities, those with increase (main estimate and
+# checks), households, change of the total and median of the municipal changes.
+results$var_com_res <- map(c(total = "total", tam07 = "tam07", macrozona = "macrozona", region = "region"), \(g) {
+  var_com %>%
+    mutate(total = "Total", region = reorder(region, match(cod_reg, c(15, 1:5, 13, 6, 7, 16, 8, 9, 14, 10:12)))) %>%
+    group_by(grupo = .data[[g]]) %>%
+    summarise(comunas = n(), aumentan = sum(aumenta), pct_aumentan = 100 * mean(aumenta),
+              aumentan_ext = sum(aumenta_ext), aumentan_pro = sum(aumenta_pro),
+              hogares_07 = sum(n07), hogares_21 = sum(n21), var_total = 100 * (sum(n21) / sum(n07) - 1),
+              var_mediana = median(var), pct_abreviado_21 = 100 * (1 - sum(n21_ext) / sum(n21)))
+})
+walk(results$var_com_res, \(x) print(as.data.frame(mutate(x, across(where(is.double), \(v) round(v, 1))))))
+
+# Municipalities with increase, compared with those with decrease: households in 2007 and weight in the total
+results$var_com_dir <- var_com %>%
+  group_by(aumenta) %>%
+  summarise(comunas = n(), n07_mediana = median(n07), pct_hogares_07 = 100 * sum(n07) / n_hog_07,
+            hogares_07 = sum(n07), dif = sum(dif))
+print(as.data.frame(results$var_com_dir))
+
+# Expected: 5 of the 100 municipalities with most households in 2007 (68.7% of the households) increase.
+print(var_com %>% filter(top100) %>%
+        summarise(comunas = n(), pct_hogares_07 = 100 * sum(n07) / n_hog_07, aumentan = sum(aumenta),
+                  aumentan_ext = sum(aumenta_ext), aumentan_pro = sum(aumenta_pro)))
+
+# List of the municipalities with increase
+print(var_com %>%
+        filter(aumenta) %>%
+        arrange(macrozona, desc(n07)) %>%
+        transmute(macrozona, region, comuna = nom_com_0721, n07, n21, dif, var = round(var, 1), aumenta_ext, top100) %>%
+        as.data.frame())
+
+### 4.3 Map
+# Municipalities with less than 50 peasant households in 2007 in gray (unstable rates). The islands without
+# geometry in dpa_com (Rapa Nui and Juan Fernández) are not shown.
+mapa_com <- sf::st_read("output/dpa_com.gpkg", quiet = TRUE) %>%
+  select(cod_com_0721) %>%
+  inner_join(var_com, by = "cod_com_0721") %>%
+  mutate(var_cat = cut(if_else(n07 < 50, NA, var), c(-Inf, -60, -40, -20, 0, Inf),
+                       labels = c("-60% o menos", "-60% a -40%", "-40% a -20%", "-20% a 0%", "Aumenta")))
+
+fig_var_com <- map(levels(var_com$macrozona), \(z) {
+  ggplot(filter(mapa_com, macrozona == z)) +
+    geom_sf(aes(fill = var_cat), color = "white", linewidth = 0.1, show.legend = TRUE) +
+    scale_fill_manual(name = "", drop = FALSE, na.value = "gray80",
+                      values = c("-60% o menos" = "#7f2704", "-60% a -40%" = "#d94801", "-40% a -20%" = "#fd8d3c",
+                                 "-20% a 0%" = "#fdd0a2", "Aumenta" = "#2171b5"),
+                      labels = \(x) coalesce(x, "Menos de 50 hogares en 2007")) +
+    theme_void() +
+    theme(legend.position = if (z == "Austral") "right" else "none", plot.title = element_text(hjust = 0.5)) +
+    labs(title = z)
+}) %>%
+  arrangeGrob(grobs = ., nrow = 1, widths = c(1, 1, 1, 1.8))
+if (interactive()) grid.arrange(fig_var_com)
+ggsave("output/fig_var_com.png", fig_var_com, device = ragg::agg_png, width = 13, height = 7, dpi = 300, bg = "white")
+rm(dpa_reg, mapa_com)
+
+
+# 5. TABLE 2 -------------------------------------------------------------------
 # Demographic characteristics of peasant households, 2000-2022: rows of Table 7.1 of the thesis (Sub-estudio 2
 # (250705).R, "Caracterización de los hogares: sub-dimensión estructura familiar") used in the article.
 #   - CASEN: peasant households (hog_afc_amp == 1), weighted with expr. Only point estimates are reported, so the
@@ -220,7 +363,7 @@ ggsave("output/fig1.png", fig1, width = 15, height = 7, dpi = 300, bg = "white")
 # members) and producer variables have different numbers of households with data (results$tab2_n), reported in the
 # note of the CAF columns.
 
-### 4.1 Indicators by source
+### 5.1 Indicators by source
 tab2_filas <- tribble(
   ~variable,   ~tipo,   ~etiqueta,
   "n_mie",     "media", "Número de miembros²",
@@ -269,7 +412,7 @@ results$tab2_n <- tab2_hog %>%
   summarise(across(-peso, \(x) sum(!is.na(x))))
 print(as.data.frame(results$tab2_n))
 
-### 4.2 Table
+### 5.2 Table
 # Expected (CASEN 2000 / CASEN 2006 / CAF 2007 / CASEN 2015 / CAF 2021 / CASEN 2022): members 4.16 / 3.85 / 3.48 /
 # 3.29 / 2.19 / 2.95; age 54.15 / 55.42 / 57.92 / 55.89 / 59.61 / 56.45; female 13.5 / 16.9 / 29.7 / 19.7 / 33.1 / 31.9%.
 results$tab2 <- expand_grid(tab2_filas, fuente = c("CASEN 2000", "CASEN 2006", "CAF 2007", "CASEN 2015", "CAF 2021",
