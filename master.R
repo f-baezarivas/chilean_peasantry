@@ -8,14 +8,14 @@
 # Run only once if there are no output files
 source("data_process/01_dpa.R") # Political-administrative division codes
 source("data_process/02_casen.R") # CASEN 2000-2022: persons (casen_mie) and households (casen)
-source("data_process/03_caf07.R") # CAF 2007: households (caf07) and members (caf07_mie)
+source("data_process/03_caf07.R") # CAF 2007: members (caf07_mie) and households (caf07)
 source("data_process/04_caf21.R") # CAF 2021: productive units (caf21_ce, caf21_ca, caf21_pre), households and members
 # source("data_process/04_01_caf21_imputaciones.R") # Imputation of the peasant classification (slow; not run by default)
 source("data_process/04_02_caf21_combinacion.R") # CAF 2021: peasant households and combined dataset (caf21)
 
 
 # ANALYSIS RULES ---------------------------------------------------------------
-# Decided on 23-11-2026. Every analysis script follows these rules (supplementary material, section S6).
+# Every analysis script follows these rules (supplementary material, section S6).
 #
 # 1. COUNTS (number of peasant households and their territorial distribution) use the full census universes:
 #    - CAF 2007: caf07, hog_afc_est == 1 (220,038)

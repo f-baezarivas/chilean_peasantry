@@ -1,7 +1,7 @@
 ### SECTION 5: RESULTS (FIRST SECTION) ###
 # Number of peasant households and mean number of peasant workers per peasant household, 2000-2022 (CAF 2007, CAF
-# 2021 and CASEN), and Figure 1. The annex reports the mean number of members and peasant workers per peasant
-# household by segment, with the bias of the CAF 2007 means.
+# 2021 and CASEN), Figure 1 and Table 2 (demographic characteristics of the households). The annex reports the mean
+# number of members and peasant workers per peasant household by segment, with the bias of the CAF 2007 means.
 # The estimates follow the thesis script (Sub-estudio 2 (250705).R, "La evolución del número de trabajadores y
 # hogares campesinos 2000-2022"), without the sources not used here (CPV 2002, ENE, EME):
 #   - CASEN: broad definition (hog_afc_amp, afc_amp), expanded totals and means with the sample design of each year
@@ -13,7 +13,7 @@
 # holds the municipal non-response weights (methods$no_logro$pesos).
 
 if (!require("pacman")) install.packages("pacman")
-pacman::p_load(dplyr, purrr, tidyr, survey, ggplot2, hrbrthemes, gridExtra)
+pacman::p_load(dplyr, purrr, tidyr, survey, ggplot2, hrbrthemes, gridExtra, flextable)
 
 caf07 <- readRDS("output/caf07.rds")
 caf07_mie <- readRDS("output/caf07_mie.rds")
@@ -140,6 +140,22 @@ print(as.data.frame(mutate(fig1_tra_dat, across(c(val, li, ui), \(x) round(x, 2)
 
 results$fig1_tra <- fig1_tra_dat
 
+### 2.4 CAF: peasant households by number of peasant workers
+# Distribution (0, 1, 2, 3 or more peasant workers) of the peasant households with members recorded (section 2.1):
+# CAF 2007 total and extended segment, and CAF 2021.
+# Expected (% with 0 / 1 / 2 / 3+): 2007 total 7.2 / 34.3 / 36.2 / 22.2; 2007 extended 5.5 / 33.2 / 36.9 / 24.4;
+# 2021 0.0 / 59.6 / 31.7 / 8.8.
+results$dist_tra <- map2(list(hog07, filter(hog07, cues_21 == "Extendido"), hog21),
+                         c("CAF 2007 total", "CAF 2007 extendido", "CAF 2021"), function(h, censo) {
+  h %>%
+    filter(!is.na(n_tra)) %>%
+    mutate(trabajadores = cut(n_tra, c(-Inf, 0, 1, 2, Inf), labels = c("0", "1", "2", "3+"))) %>%
+    count(trabajadores) %>%
+    mutate(censo = censo, pct = 100 * n / sum(n), .before = 1)
+}) %>%
+  list_rbind()
+print(as.data.frame(mutate(results$dist_tra, pct = round(pct, 1))))
+
 
 # 3. FIGURE 1 ------------------------------------------------------------------
 # Same design as the thesis figure (fig1_tra and fig1_hog side by side, one line per source, 95% confidence
@@ -190,6 +206,100 @@ grid.arrange(fig1)
 
 # ragg renders system fonts (theme_ipsum uses Arial Narrow; if it is not installed, the default sans is used)
 ggsave("output/fig1.png", fig1, width = 15, height = 7, dpi = 300, bg = "white")
+
+
+# 4. TABLE 2 -------------------------------------------------------------------
+# Demographic characteristics of peasant households, 2000-2022: rows of Table 7.1 of the thesis (Sub-estudio 2
+# (250705).R, "Caracterización de los hogares: sub-dimensión estructura familiar") used in the article.
+#   - Households with data (n_hog): households of each source used in the table (CASEN: expanded), not the number of
+#     peasant households of Figure 1 (section 1.3).
+#   - CASEN: peasant households (hog_afc_amp == 1), weighted with expr. Only point estimates are reported, so the
+#     sample design is not needed.
+#   - CAF 2007: extended segment (analysis rule 2). The thesis used all peasant households; these values are kept in
+#     results$tab2_dat as "CAF 2007 total", but not reported in the table.
+#   - CAF 2021: household questionnaire (caf21_hog).
+# Means and percentages exclude missing values of each variable. In the CAF: number and age of members, only
+# households with members recorded (2007: 65.3% of the extended segment, see section 2); education of the producer,
+# missing for 7.3% (2007) and 21.8% (2021) of the households.
+
+### 4.1 Indicators by source
+tab2_filas <- tribble(
+  ~variable,   ~tipo,   ~etiqueta,
+  "n_hog",     "n",     "Hogares con datos¹",
+  "n_mie",     "media", "Número de miembros²",
+  "n_menores", "media", "Menores de 15 años²",
+  "n_adultos", "media", "15-64 años²",
+  "n_ancianos", "media", "65 años y más²",
+  "edad_jh",   "media", "Edad del jefe de hogar o productor²",
+  "mayor_jh",  "pct",   "Jefe de hogar o productor adulto mayor",
+  "nedu_jh",   "",      "Nivel educacional del jefe de hogar o productor",
+  "nedu_bas",  "pct",   "Hasta básica completa",
+  "nedu_minc", "pct",   "Media incompleta",
+  "nedu_mcom", "pct",   "Media completa",
+  "nedu_sup",  "pct",   "Superior",
+  "esc",       "media", "Años de escolaridad del hogar²",
+  "mujer_jh",  "pct",   "Jefe de hogar o productor femenino",
+  "pue_jh",    "pct",   "Pertenece a pueblo originario")
+
+tab2_hog <- list(
+  casen %>% filter(hog_afc_amp == 1) %>% mutate(fuente = paste("CASEN", año), peso = expr),
+  caf07 %>% filter(hog_afc_est == 1, cues_21 == "Extendido") %>% mutate(fuente = "CAF 2007", peso = 1),
+  caf07 %>% filter(hog_afc_est == 1) %>% mutate(fuente = "CAF 2007 total", peso = 1),
+  caf21_hog %>% filter(hog_afc_est == 1) %>% mutate(fuente = "CAF 2021", peso = 1)) %>%
+  map(\(h) select(h, any_of(c("fuente", "peso", "n_mie", "n_menores", "n_adultos", "n_ancianos", "edad_jh",
+                              "edad_rec_jh", "nedu_jh", "esc", "sex_jh", "pue_jh")))) %>%
+  list_rbind() %>%
+  transmute(fuente, peso, n_mie, n_menores, n_adultos, n_ancianos, edad_jh,
+            mayor_jh = 100 * (edad_rec_jh == "Anciano"),
+            nedu_bas = 100 * (nedu_jh == "Hasta básica completa"),
+            nedu_minc = 100 * (nedu_jh == "Media incompleta"),
+            nedu_mcom = 100 * (nedu_jh == "Media completa"),
+            nedu_sup = 100 * (nedu_jh == "Superior"),
+            esc, # Only in CASEN
+            mujer_jh = 100 * (sex_jh == "Femenino"),
+            pue_jh = 100 * (pue_jh == "Pertenece"))
+
+results$tab2_dat <- tab2_hog %>%
+  group_by(fuente) %>%
+  summarise(across(-peso, \(x) weighted.mean(x, peso, na.rm = TRUE)), n_hog = sum(peso)) %>%
+  pivot_longer(-fuente, names_to = "variable", values_to = "val")
+
+### 4.2 Table
+# Expected (CASEN 2000 / CASEN 2006 / CAF 2007 / CASEN 2015 / CAF 2021 / CASEN 2022): households with data 134,099 /
+# 136,029 / 176,464 / 112,822 / 115,110 / 95,820; members 4.16 / 3.85 / 3.48 /
+# 3.29 / 2.19 / 2.95; age 54.15 / 55.42 / 57.92 / 55.89 / 59.61 / 56.45; female 13.5 / 16.9 / 29.7 / 19.7 / 33.1 / 31.9%.
+results$tab2 <- expand_grid(tab2_filas, fuente = c("CASEN 2000", "CASEN 2006", "CAF 2007", "CASEN 2015", "CAF 2021",
+                                                   "CASEN 2022")) %>%
+  left_join(results$tab2_dat, by = c("variable", "fuente")) %>%
+  mutate(val = case_when(tipo == "" ~ "",
+                         is.na(val) ~ "-",
+                         tipo == "n" ~ formatC(val, format = "f", digits = 0, big.mark = ","),
+                         tipo == "media" ~ sprintf("%.2f", val),
+                         tipo == "pct" ~ sprintf("%.1f%%", val))) %>%
+  select(variable, Característica = etiqueta, fuente, val) %>%
+  pivot_wider(names_from = fuente, values_from = val)
+print(as.data.frame(select(results$tab2, -variable)))
+
+tab2_sub <- results$tab2$variable %in% c("n_menores", "n_adultos", "n_ancianos", "nedu_bas", "nedu_minc",
+                                         "nedu_mcom", "nedu_sup") # Indented rows
+tab2 <- flextable(select(results$tab2, -variable)) %>%
+  bold(part = "header") %>%
+  bold(i = !tab2_sub, j = 1) %>%
+  padding(i = tab2_sub, j = 1, padding.left = 15) %>%
+  align(j = -1, align = "center", part = "all") %>%
+  set_caption("Tabla 2. Características demográficas de los hogares campesinos (2000-2022)") %>%
+  add_footer_lines(c(
+    paste("¹ En CASEN, hogares campesinos expandidos; en CAF, hogares campesinos con cuestionario",
+          "extendido (2021) o que lo habrían respondido (2007). En el CAF 2007, el número de miembros y su composición",
+          "por edad se calculan sólo con los 115,150 hogares (de 176,464) que tienen miembros registrados."),
+    "² Media.",
+    "Fuente: elaboración propia en base a datos de CASEN 2000-2022 y CAF 2007-2021.")) %>%
+  fontsize(size = 9, part = "all") %>%
+  set_table_properties(layout = "autofit", width = 1)
+if (interactive()) print(tab2)
+save_as_docx(tab2, path = "output/tab2.docx",
+             pr_section = officer::prop_section(page_size = officer::page_size(orient = "landscape")))
+rm(tab2_hog, tab2_filas, tab2_sub)
 
 
 # ANNEX: MEMBERS AND PEASANT WORKERS PER PEASANT HOUSEHOLD ---------------------
